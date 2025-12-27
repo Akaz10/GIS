@@ -1,0 +1,6 @@
+@GeoLog.API_HostAddress = http://localhost:5286
+
+GET {{GeoLog.API_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

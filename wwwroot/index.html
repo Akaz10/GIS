@@ -1,0 +1,314 @@
+﻿<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MAKS - Operasyon Yönetim Paneli</title>
+
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.css" />
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        #map {
+            height: 100vh;
+            width: 100%;
+        }
+
+        .control-panel {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 20px;
+            z-index: 1000; 
+            border-radius: 8px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+            width: 280px;
+            backdrop-filter: blur(5px);
+        }
+
+        h3 {
+            margin-top: 0;
+            border-bottom: 3px solid #007bff;
+            padding-bottom: 10px;
+            font-size: 16px;
+            color: #2c3e50;
+        }
+
+        button {
+            width: 100%;
+            padding: 10px;
+            margin-bottom: 8px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: 600;
+            color: white;
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+        }
+
+        .btn-blue {
+            background-color: #3498db;
+        }
+
+            .btn-blue:hover {
+                background-color: #2980b9;
+                transform: translateY(-1px);
+            }
+
+        .btn-orange {
+            background-color: #e67e22;
+        }
+
+            .btn-orange:hover {
+                background-color: #d35400;
+                transform: translateY(-1px);
+            }
+
+        .btn-red {
+            background-color: #e74c3c;
+        }
+
+            .btn-red:hover {
+                background-color: #c0392b;
+            }
+        .btn-popup {
+            background-color: #27ae60;
+            color: white;
+            padding: 6px;
+            width: 100%;
+            margin-top: 5px;
+            border-radius: 4px;
+            font-size: 12px;
+        }
+
+        #status {
+            font-size: 12px;
+            color: #7f8c8d;
+            margin-top: 10px;
+            text-align: center;
+            border-top: 1px solid #eee;
+            padding-top: 5px;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="control-panel">
+        <h3>🚀 MAKS Operasyon Merkezi</h3>
+
+        <button class="btn-blue" onclick="loadAllLocations()">
+            🌍 Tüm Ekipleri Göster
+        </button>
+
+        <button class="btn-orange" onclick="loadAllZones()">
+            🛡️ Bölgeleri Listele
+        </button>
+
+        <button class="btn-red" onclick="clearMap()">
+            🗑️ Haritayı Temizle
+        </button>
+
+        <div id="status">Sistem Hazır.</div>
+
+        <div style="font-size:11px; color:#999; margin-top:10px;">
+            <i>* Haritaya tıklayarak yeni nokta ekleyin.</i><br>
+            <i>* Sol panelden yeni bölge çizin.</i>
+        </div>
+    </div>
+
+    <div id="map"></div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js"></script>
+
+    <script>
+        var map = L.map('map').setView([39.9334, 32.8597], 11);
+
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© MAKS Projesi & OpenStreetMap'
+        }).addTo(map);
+
+
+        var markersLayer = L.layerGroup().addTo(map);
+        var zonesLayer = L.featureGroup().addTo(map);
+
+        map.addControl(new L.Control.Draw({
+            draw: { polygon: true, rectangle: true, marker: false, circle: false, polyline: false, circlemarker: false },
+            edit: { featureGroup: zonesLayer, remove: false }
+        }));
+
+
+        function updateStatus(msg) {
+            document.getElementById('status').innerText = msg;
+            console.log(msg);
+        }
+        async function loadAllLocations() {
+            updateStatus("Tüm konumlar yükleniyor...");
+            markersLayer.clearLayers();
+
+            try {
+                const res = await fetch('/api/Locations');
+                const locations = await res.json();
+
+                locations.forEach(loc => {
+                    L.marker([loc.latitude, loc.longitude])
+                        .addTo(markersLayer)
+                        .bindPopup(`<b>${loc.name}</b><br>${loc.description}`);
+                });
+                updateStatus(`${locations.length} ekip sahada görüntüleniyor.`);
+            } catch (e) { console.error(e); updateStatus("Hata: Konumlar yüklenemedi."); }
+        }
+
+        async function loadAllZones() {
+            updateStatus("Bölgeler çekiliyor...");
+            zonesLayer.clearLayers();
+
+            try {
+                const res = await fetch('/api/Zones');
+                var zones = await res.json();
+
+                zones.sort((a, b) => {
+                    return calculateArea(b.coordinates) - calculateArea(a.coordinates);
+                });
+
+                zones.forEach(zone => {
+                    var latlngs = zone.coordinates.map(c => [c.lat, c.lng]);
+
+                    var polygon = L.polygon(latlngs, {
+                        color: 'red',
+                        weight: 2,
+                        fillOpacity: 0.2
+                    }).addTo(zonesLayer);
+
+                    polygon.on('mouseover', function (e) { e.target.setStyle({ weight: 4, fillOpacity: 0.4 }); });
+                    polygon.on('mouseout', function (e) { e.target.setStyle({ weight: 2, fillOpacity: 0.2 }); });
+
+                    var popupHtml = `
+                            <b>${zone.name}</b><br>
+                            <button class="btn-popup" onclick="focusOnZone(${zone.id})">
+                                🔍 Sadece Burayı Göster
+                            </button>
+                        `;
+                    polygon.bindPopup(popupHtml);
+                });
+                updateStatus(`${zones.length} bölge yüklendi (Akıllı sıralama aktif).`);
+            } catch (e) { console.error(e); updateStatus("Hata: Bölgeler yüklenemedi."); }
+        }
+
+        window.focusOnZone = async function (zoneId) {
+            updateStatus("Analiz yapılıyor...");
+
+            markersLayer.clearLayers();
+
+            try {
+                const res = await fetch(`/api/Zones/${zoneId}/contains`);
+                const data = await res.json();
+
+                if (data.points.length === 0) {
+                    alert("Bu bölge içinde kayıtlı ekip yok!");
+                    updateStatus("Bölge boş.");
+                    return;
+                }
+
+                var group = new L.featureGroup();
+
+                data.points.forEach(pt => {
+                    var greenIcon = new L.Icon({
+                        iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-green.png',
+                        shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png',
+                        iconSize: [25, 41],
+                        iconAnchor: [12, 41],
+                        popupAnchor: [1, -34],
+                        shadowSize: [41, 41]
+                    });
+
+                    var m = L.marker([pt.latitude, pt.longitude], { icon: greenIcon })
+                        .addTo(markersLayer)
+                        .bindPopup(`<b style="color:green">✅ ${pt.name}</b><br>Bölge: ${data.zoneName}`)
+                        .openPopup();
+
+                    group.addLayer(m);
+                });
+
+                map.fitBounds(group.getBounds().pad(0.5));
+                updateStatus(`Analiz Tamamlandı: ${data.pointCount} sonuç bulundu.`);
+
+            } catch (e) { console.error(e); updateStatus("Analiz hatası!"); }
+        }
+
+        function clearMap() {
+            markersLayer.clearLayers();
+            zonesLayer.clearLayers();
+            updateStatus("Harita temizlendi.");
+        }
+
+        map.on('click', async function (e) {
+            if (document.querySelector('.leaflet-draw-toolbar-top')?.classList.contains('leaflet-draw-toolbar-not-allowed')) return;
+
+            if (confirm("Buraya yeni ekip/olay eklensin mi?")) {
+                var name = prompt("İsim:", "Saha Ekibi");
+                if (!name) return;
+
+                await fetch('/api/Locations', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name: name, description: "Web Arayüzü", latitude: e.latlng.lat, longitude: e.latlng.lng })
+                });
+
+                L.marker([e.latlng.lat, e.latlng.lng]).addTo(markersLayer).bindPopup(name);
+                updateStatus("Yeni nokta eklendi.");
+            }
+        });
+
+        map.on(L.Draw.Event.CREATED, async function (e) {
+            var layer = e.layer;
+            var latlngs = layer.getLatLngs()[0].map(ll => ({ latitude: ll.lat, longitude: ll.lng }));
+
+            var name = prompt("Bölge Adı:", "Operasyon Alanı");
+            if (!name) {
+                zonesLayer.removeLayer(layer);
+                return;
+            }
+
+            const res = await fetch('/api/Zones', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: name, coordinates: latlngs })
+            });
+
+            if (res.ok) {
+                const d = await res.json();
+                layer.addTo(zonesLayer);
+                layer.bindPopup(`<b>${name}</b><br><button class="btn-popup" onclick="focusOnZone(${d.id})">🔍 Sadece Burayı Göster</button>`);
+                updateStatus("Bölge başarıyla kaydedildi!");
+            } else {
+                alert("Kaydetme başarısız!");
+            }
+        });
+
+        function calculateArea(coords) {
+            if (!coords || coords.length === 0) return 0;
+            var minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
+            coords.forEach(c => {
+                if (c.lat < minLat) minLat = c.lat;
+                if (c.lat > maxLat) maxLat = c.lat;
+                if (c.lng < minLng) minLng = c.lng;
+                if (c.lng > maxLng) maxLng = c.lng;
+            });
+            return (maxLat - minLat) * (maxLng - minLng);
+        }
+
+    </script>
+</body>
+</html>
